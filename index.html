@@ -95,22 +95,42 @@
             opacity: 0.9;
         }
 
+        /* Perfectly Balanced Metadata Card */
         .timeline-badge {
             background: var(--glass-bg);
             border: 1px solid var(--glass-border);
-            padding: 8px 18px;
-            border-radius: 99px;
-            font-size: 13px;
+            padding: 10px 22px;
+            border-radius: 18px;
+            font-size: 12px;
             font-weight: 500;
             color: var(--text-dim);
             display: flex;
+            flex-direction: column;
             align-items: center;
+            justify-content: center;
+            gap: 6px;
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+        }
+
+        .badge-line {
+            display: flex;
+            align-items: center;
+            justify-content: center;
             gap: 10px;
+            width: 100%;
+            letter-spacing: 0.2px;
+        }
+
+        .badge-line.subtle {
+            font-size: 11px;
+            opacity: 0.8;
+            letter-spacing: 0.4px;
         }
 
         .timeline-badge span.dot {
-            color: rgba(255, 255, 255, 0.2);
-            font-size: 8px;
+            color: rgba(255, 255, 255, 0.18);
+            font-size: 7px;
         }
 
         .main-engine-container {
@@ -300,9 +320,51 @@
             cursor: pointer;
         }
 
+        /* Barely Visible Data Controls (Bottom Right) */
+        .data-controls-corner {
+            position: fixed;
+            bottom: 16px;
+            right: 20px;
+            display: flex;
+            gap: 6px;
+            z-index: 20;
+            opacity: 0.18;
+            transition: opacity 0.3s ease;
+        }
+
+        .data-controls-corner:hover {
+            opacity: 0.85;
+        }
+
+        .subtle-btn {
+            background: transparent;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            color: var(--text-dim);
+            padding: 4px 10px;
+            border-radius: 99px;
+            font-size: 10px;
+            font-weight: 500;
+            cursor: pointer;
+            width: auto;
+            letter-spacing: 0.3px;
+            transition: all 0.2s ease;
+        }
+
+        .subtle-btn:hover {
+            color: var(--text-main);
+            border-color: rgba(255, 255, 255, 0.2);
+            background: rgba(255, 255, 255, 0.04);
+        }
+
         @media (max-width: 600px) {
             .header-container {
                 justify-content: center;
+            }
+            .data-controls-corner {
+                position: static;
+                margin-top: 16px;
+                justify-content: center;
+                opacity: 0.4;
             }
         }
     </style>
@@ -314,11 +376,18 @@
 <div class="header-container">
     <h1>Zen Focus Engine</h1>
     <div class="timeline-badge" id="timelineBadge">
-        <span id="badgeDay">Day 0</span>
-        <span class="dot">•</span>
-        <span id="badgeRemaining">0 Days Left</span>
-        <span class="dot">•</span>
-        <span id="badgeDate">---</span>
+        <div class="badge-line">
+            <span id="badgeDay">Day 0</span>
+            <span class="dot">•</span>
+            <span id="badgeRemaining">0 Days Left</span>
+            <span class="dot">•</span>
+            <span id="badgeDate">---</span>
+        </div>
+        <div class="badge-line subtle">
+            <span id="weeklyTotal">WEEKLY TOTAL: 0h 0m</span>
+            <span class="dot">•</span>
+            <span id="weeklyAvg">WEEKLY AVERAGE: 0h 0m</span>
+        </div>
     </div>
 </div>
 
@@ -346,6 +415,12 @@
     <span class="scale-icon" style="font-size: 14px;">A</span>
 </div>
 
+<div class="data-controls-corner">
+    <button class="subtle-btn" id="exportBtn" title="Export Backup Data">export</button>
+    <button class="subtle-btn" id="importBtn" title="Import Backup Data">import</button>
+    <input type="file" id="importFileInput" accept=".json" style="display: none;">
+</div>
+
 <script>
     const DEFAULT_SCALE = 76;
     const START_DATE = new Date(2026, 2, 14, 0, 1, 0); 
@@ -353,6 +428,9 @@
 
     let rawSavedState = localStorage.getItem("zen_chrono_state") || localStorage.getItem("warrior_chrono_state") || "{}";
     let state = JSON.parse(rawSavedState);
+
+    let rawDailyHistory = localStorage.getItem("zen_daily_history") || "{}";
+    let dailyHistory = JSON.parse(rawDailyHistory);
 
     let mainLoopInterval = null;
 
@@ -363,6 +441,13 @@
         if (state.lastRolloverTimestamp === undefined) state.lastRolloverTimestamp = Date.now();
     }
     initFallbackState();
+
+    function getDateKey(d = new Date()) {
+        const year = d.getFullYear();
+        const month = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${year}-${month}-${day}`;
+    }
 
     document.addEventListener("DOMContentLoaded", () => {
         const chronoDisplay = document.getElementById("chronoDisplay");
@@ -375,9 +460,21 @@
         const badgeRemaining = document.getElementById("badgeRemaining");
         const badgeDate = document.getElementById("badgeDate");
 
+        const weeklyTotal = document.getElementById("weeklyTotal");
+        const weeklyAvg = document.getElementById("weeklyAvg");
+
+        const exportBtn = document.getElementById("exportBtn");
+        const importBtn = document.getElementById("importBtn");
+        const importFileInput = document.getElementById("importFileInput");
+
         function saveState() {
             localStorage.setItem("zen_chrono_state", JSON.stringify(state));
             localStorage.setItem("warrior_chrono_state", JSON.stringify(state));
+            
+            // Persist current day's progress continuously
+            let todayKey = getDateKey();
+            dailyHistory[todayKey] = computeCurrentSessionDuration();
+            localStorage.setItem("zen_daily_history", JSON.stringify(dailyHistory));
         }
 
         function formatTimeMatrix(ticks) {
@@ -387,9 +484,39 @@
             return `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
         }
 
+        function formatDurationHM(ticks) {
+            let hours = Math.floor(ticks / 3600000);
+            let minutes = Math.floor((ticks % 3600000) / 60000);
+            return `${hours}h ${minutes}m`;
+        }
+
         function computeCurrentSessionDuration() {
             if (!state.engineActive) return state.accumulatedTime;
             return state.accumulatedTime + (Date.now() - state.sessionStartTime);
+        }
+
+        function computeWeeklyMetrics() {
+            let totalMs = 0;
+            let now = new Date();
+            let todayKey = getDateKey(now);
+
+            for (let i = 0; i < 7; i++) {
+                let d = new Date(now);
+                d.setDate(d.getDate() - i);
+                let key = getDateKey(d);
+
+                if (key === todayKey) {
+                    totalMs += computeCurrentSessionDuration();
+                } else if (dailyHistory[key]) {
+                    totalMs += dailyHistory[key];
+                }
+            }
+
+            let avgMs = totalMs / 7;
+            return {
+                totalStr: formatDurationHM(totalMs),
+                avgStr: formatDurationHM(avgMs)
+            };
         }
 
         function getTrackerTimelineMetrics() {
@@ -419,6 +546,10 @@
             badgeRemaining.textContent = `${timeline.daysRemaining} Days Left`;
             badgeDate.textContent = timeline.dateStr;
 
+            let weekly = computeWeeklyMetrics();
+            weeklyTotal.textContent = `WEEKLY TOTAL: ${weekly.totalStr}`;
+            weeklyAvg.textContent = `WEEKLY AVERAGE: ${weekly.avgStr}`;
+
             if (state.engineActive) {
                 document.body.classList.add("running-mode");
                 statusText.textContent = "DEEP FOCUS ACTIVE";
@@ -436,6 +567,9 @@
             let currentBoundary = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 1, 0, 0);
 
             if (currentBoundary.getTime() > boundary.getTime()) {
+                let prevKey = getDateKey(lastRollover);
+                dailyHistory[prevKey] = state.accumulatedTime;
+                
                 state.accumulatedTime = 0;
                 state.sessionStartTime = Date.now();
                 state.lastRolloverTimestamp = Date.now();
@@ -451,7 +585,11 @@
                 state.engineActive = true;
                 toggleBtn.textContent = "⏸ Stop Block";
                 toggleBtn.className = "halt-active";
-                mainLoopInterval = setInterval(() => { evaluateTemporalRollover(); updateUIDisplay(); }, 250);
+                mainLoopInterval = setInterval(() => { 
+                    evaluateTemporalRollover(); 
+                    saveState();
+                    updateUIDisplay(); 
+                }, 250);
             } else {
                 state.accumulatedTime += (Date.now() - state.sessionStartTime);
                 state.engineActive = false;
@@ -490,6 +628,50 @@
             applyDisplaySize(e.target.value);
         });
 
+        exportBtn.addEventListener("click", () => {
+            const backupData = {
+                state: state,
+                dailyHistory: dailyHistory,
+                exportDate: new Date().toISOString()
+            };
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(backupData, null, 2));
+            const downloadAnchor = document.createElement('a');
+            downloadAnchor.setAttribute("href", dataStr);
+            downloadAnchor.setAttribute("download", `zen_focus_backup_${getDateKey()}.json`);
+            document.body.appendChild(downloadAnchor);
+            downloadAnchor.click();
+            downloadAnchor.remove();
+        });
+
+        importBtn.addEventListener("click", () => {
+            importFileInput.click();
+        });
+
+        importFileInput.addEventListener("change", (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = (event) => {
+                try {
+                    const imported = JSON.parse(event.target.result);
+                    if (imported.state && imported.dailyHistory) {
+                        state = imported.state;
+                        dailyHistory = imported.dailyHistory;
+                        saveState();
+                        updateUIDisplay();
+                        alert("Data imported successfully!");
+                    } else {
+                        alert("Invalid backup file format.");
+                    }
+                } catch (err) {
+                    alert("Failed to parse JSON backup file.");
+                }
+            };
+            reader.readAsText(file);
+            e.target.value = "";
+        });
+
         applyDisplaySize(DEFAULT_SCALE);
         evaluateTemporalRollover();
         updateUIDisplay();
@@ -497,7 +679,11 @@
         if (state.engineActive) {
             toggleBtn.textContent = "⏸ Stop Block"; 
             toggleBtn.className = "halt-active";
-            mainLoopInterval = setInterval(() => { evaluateTemporalRollover(); updateUIDisplay(); }, 250);
+            mainLoopInterval = setInterval(() => { 
+                evaluateTemporalRollover(); 
+                saveState();
+                updateUIDisplay(); 
+            }, 250);
         }
     });
 </script>
