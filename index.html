@@ -495,14 +495,25 @@
             return state.accumulatedTime + (Date.now() - state.sessionStartTime);
         }
 
+        // Updated Current Week (Monday to Today) Calculation
         function computeWeeklyMetrics() {
-            let totalMs = 0;
             let now = new Date();
             let todayKey = getDateKey(now);
 
-            for (let i = 0; i < 7; i++) {
-                let d = new Date(now);
-                d.setDate(d.getDate() - i);
+            // Find the Monday of current week (0 = Sun, 1 = Mon, ..., 6 = Sat)
+            let currentDayOfWeek = now.getDay(); 
+            let distanceToMonday = (currentDayOfWeek + 6) % 7; 
+
+            let monday = new Date(now);
+            monday.setDate(now.getDate() - distanceToMonday);
+
+            let totalMs = 0;
+            let daysPassedThisWeek = distanceToMonday + 1; // Mon = 1, Tue = 2, etc.
+
+            // Loop from Monday to Today
+            for (let i = 0; i < daysPassedThisWeek; i++) {
+                let d = new Date(monday);
+                d.setDate(monday.getDate() + i);
                 let key = getDateKey(d);
 
                 if (key === todayKey) {
@@ -512,7 +523,9 @@
                 }
             }
 
-            let avgMs = totalMs / 7;
+            // Average across days elapsed so far this week
+            let avgMs = totalMs / daysPassedThisWeek;
+
             return {
                 totalStr: formatDurationHM(totalMs),
                 avgStr: formatDurationHM(avgMs)
